@@ -13,4 +13,6 @@ The plugin is not signed with an Apple certificate. If macOS blocks it, run this
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Lowfey.vst3 ~/Library/Audio/Plug-Ins/Components/Lowfey.component
 ```
 
+**Linux** (64-bit Intel or AMD, Ubuntu 22.04 or a system at least as new): unzip `Lowfey-…-Linux.zip` and copy the `Lowfey.vst3` folder to `~/.vst3`. `Lowfey` works without a DAW.
+
 Then rescan the plugins in your DAW.

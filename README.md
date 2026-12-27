@@ -2,7 +2,7 @@
 
 A lo-fi effect that makes your music sound worse, on purpose. Wobbly tapes, dirty records, blown speakers, crushed bits, terrible mp3s and phone calls, all drawn by hand with a mouse.
 
-It runs as a VST3 (Windows and macOS), an Audio Unit (macOS) and a standalone program.
+It runs as a VST3 (Windows, macOS and Linux), an Audio Unit (macOS) and a standalone program.
 
 ![The lowfey window: six modules with drawings, a row of knobs and a tired fairy with headphones](docs/screenshot.png)
 
@@ -10,7 +10,7 @@ Downloads are on the [releases page](https://github.com/asojo66/lowfey/releases)
 
 ## What it does
 
-The audio goes through six modules, in this order. Each one has its own switch.
+The audio goes through six modules. Each one has its own switch, and you can **drag them to change their order**, which changes everything: a scratched record heard through a phone is not the same as a phone call pressed on a record.
 
 | Module | What it does |
 |---|---|
@@ -31,8 +31,9 @@ Unzip the download for your system and copy the plugin to its folder:
 
 - Windows: `Lowfey.vst3` to `C:\Program Files\Common Files\VST3`
 - macOS: `Lowfey.vst3` to `~/Library/Audio/Plug-Ins/VST3`, and `Lowfey.component` to `~/Library/Audio/Plug-Ins/Components`
+- Linux: `Lowfey.vst3` to `~/.vst3`
 
-It needs 64-bit Windows, or macOS 12 or later (Intel and Apple Silicon).
+It needs 64-bit Windows, macOS 12 or later (Intel and Apple Silicon), or a 64-bit Intel or AMD Linux at least as new as Ubuntu 22.04.
 
 The macOS version is not signed with an Apple certificate. If macOS blocks it, run this in Terminal after copying it:
 
@@ -42,7 +43,13 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Lowfey.vst3 ~/Libra
 
 ## Building
 
-You need Git, CMake 3.22 or later, and Visual Studio 2022 (Windows) or Xcode (macOS). JUCE is downloaded automatically.
+You need Git, CMake 3.22 or later, and Visual Studio 2022 (Windows), Xcode (macOS) or GCC (Linux). JUCE is downloaded automatically.
+
+On Linux you need a compiler with C++20 (GCC 11 or later) and some libraries. On Ubuntu and Debian:
+
+```
+sudo apt install g++ git cmake libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev libxrandr-dev libxrender-dev
+```
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -54,7 +61,7 @@ The results are in `build/Lowfey_artefacts/Release`.
 
 ### Publishing a version
 
-GitHub Actions (`.github/workflows/build.yml`) builds and tests every push on Windows and macOS, and checks the plugins with [pluginval](https://github.com/Tracktion/pluginval) and Apple's `auval`. To publish a version:
+GitHub Actions (`.github/workflows/build.yml`) builds and tests every push on Windows, macOS and Linux, and checks the plugins with [pluginval](https://github.com/Tracktion/pluginval) and Apple's `auval`. To publish a version:
 
 1. Change the number in the `project(Lowfey VERSION ...)` line of `CMakeLists.txt`, add it to `CHANGELOG.md` and push.
 2. Create a tag with that same number and push it:
@@ -64,7 +71,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-If everything passes on both systems, a release appears with a zip for each one. A tag such as `v1.1.0-beta1` is published as a pre-release. The installation text is in `.github/release-notes.md`.
+If everything passes on the three systems, a release appears with a zip for each one. A tag such as `v1.1.0-beta1` is published as a pre-release. The installation text is in `.github/release-notes.md`.
 
 ## Code
 
@@ -84,7 +91,7 @@ There are no image files: everything is drawn by the code while the plugin runs.
 build/Release/PluginTests --screenshot docs/screenshot.png 1.5 0.5 clip_on=1 mp3_on=1
 ```
 
-On macOS the program is `build/PluginTests`. The numbers are the zoom and the volume that the fairy hears.
+On macOS and Linux the program is `build/PluginTests`. The numbers are the zoom and the volume that the fairy hears.
 
 ## Use of AI
 
