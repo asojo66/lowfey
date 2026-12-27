@@ -398,6 +398,64 @@ namespace
         }
     }
 
+    void testOrder()
+    {
+        // The latency has to be the same in any order.
+        auto s = everythingOn();
+        s.mix = 0.0f;
+        Settings off;
+        bool same = true;
+
+        for (auto order : { Order { 5, 4, 3, 2, 1, 0 }, Order { 4, 0, 2, 1, 5, 3 }, Order { 2, 5, 0, 3, 1, 4 } })
+        {
+            s.order = off.order = order;
+            same = same && largestDifference (render (s, noise (0.5f), 0.2).l, noise (0.5f), 34 + 1024) < 1.0e-6
+                        && largestDifference (render (off, noise (0.5f), 0.2).l, noise (0.5f), 34) < 1.0e-6;
+        }
+
+        check (same, "the delay does not depend on the order");
+
+        // The phone removes the treble of the dust, but only if it comes later.
+        s = {};
+        s.vinyl = { true, rpm33, 0.0f, 0.0f, 1.0f, 0.0f };
+        s.phone = { true, landline, 0.0f, 0.0f, 0.0f, 1.0f };
+        const auto treble = [&s]
+        {
+            const auto x = render (s, silence, 1.0).l;
+            double sum = 0.0;
+            for (auto hz = 7000.0; hz < 9000.0; hz += 97.0) sum += level (x, hz);
+            return sum;
+        };
+        const auto before = treble();
+        s.order = { 5, 0, 2, 3, 4, 1 };
+        check (treble() > 5.0 * before, "the order changes the sound");
+
+        // Moving things while they play goes quiet for a moment, without clicks.
+        for (const auto codec : { false, true })
+        {
+            Engine engine;
+            engine.prepare (sr);
+            s = {};
+            s.clip = { true, softClip, 6.0f, 0.0f, 0.0f, 0.0f };
+            s.mp3 = { codec, 0, 128.0f, 0.0f, 0.0f, 1.0f };
+            double jump = 0.0;
+            float last = 0.0f;
+            int quiet = 0;
+
+            for (int b = 0; b < 200; ++b)
+            {
+                if (b % 40 == 20) std::reverse (s.order.begin(), s.order.end());
+                std::array<float, 512> a, c;
+                for (int i = 0; i < 512; ++i) a[(std::size_t) i] = c[(std::size_t) i] = sine (100.0, 0.5f) (b * 512 + i);
+                engine.process (a.data(), c.data(), 512, s, {});
+                for (auto v : a) { if (b > 5) { jump = std::max (jump, (double) std::abs (v - last)); quiet += std::abs (v) < 1.0e-6f ? 1 : 0; } last = v; }
+            }
+
+            std::printf ("       each move is silent for %.0f ms\n", quiet / 5.0 / sr * 1000.0);
+            check (jump < 0.02 && quiet / 5.0 / sr < 0.04, "changing the order does not click");
+        }
+    }
+
     void testAbuse()
     {
         Rng rng (4321);
@@ -423,6 +481,7 @@ namespace
                 s.highCut = rng.range (500.0f, 20000.0f);
                 s.width = rng.range (0.0f, 2.0f);
                 s.noiseMode = rng.below (3);
+                for (int i = moduleCount - 1; i > 0; --i) std::swap (s.order[(std::size_t) i], s.order[(std::size_t) rng.below (i + 1)]);
 
                 Transport t { on(), rng.range (0.0f, 400.0f), rng.range (-10.0f, 1000.0f), on() };
                 std::vector<float> l ((std::size_t) rng.below (1500)), r (l.size());
@@ -458,7 +517,7 @@ int main (int count, char** arguments)
 {
     const std::pair<const char*, void (*)()> groups[] = {
         { "latency", testLatency }, { "tape", testTape }, { "vinyl", testVinyl }, { "clip", testClip }, { "bits", testBits },
-        { "mp3", testMp3 }, { "phone", testPhone }, { "output", testOutput }, { "abuse", testAbuse } };
+        { "mp3", testMp3 }, { "phone", testPhone }, { "output", testOutput }, { "order", testOrder }, { "abuse", testAbuse } };
 
     for (auto& [name, run] : groups)
         if (count < 2 || std::strcmp (arguments[1], name) == 0)

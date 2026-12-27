@@ -74,7 +74,7 @@ if(LOWFEY_BUILD_TESTS)
     target_include_directories(EngineTests PRIVATE src)
     target_link_libraries(EngineTests PRIVATE juce::juce_recommended_warning_flags)
 
-    foreach(group latency tape vinyl clip bits mp3 phone output abuse) # Separate, so that "ctest -j" runs them in parallel.
+    foreach(group latency tape vinyl clip bits mp3 phone output order abuse) # Separate, so that "ctest -j" runs them in parallel.
         add_test(NAME Engine.${group} COMMAND EngineTests ${group})
     endforeach()
 
@@ -85,7 +85,7 @@ if(LOWFEY_BUILD_TESTS)
     target_compile_definitions(PluginTests PRIVATE $<TARGET_PROPERTY:Lowfey,COMPILE_DEFINITIONS>)
     target_link_libraries(PluginTests PRIVATE Lowfey)
 
-    foreach(group parameters presets state audio editor)
+    foreach(group parameters presets state order audio editor)
         add_test(NAME Plugin.${group} COMMAND PluginTests ${group})
     endforeach()
 endif()

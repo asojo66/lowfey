@@ -36,13 +36,14 @@ LowfeyEditor::LowfeyEditor (LowfeyProcessor& p)
           if (isOver) c.transform = juce::AffineTransform::rotation (0.25f, r.getCentreX(), r.getCentreY());
           doodles::drawDie (c, r.reduced (5.0f));
       }),
-      undoButton ("Undo", "forget the last preset or die. again to bring it back", [this] (Canvas& c, Area r, bool isOver, bool)
+      undoButton ("Undo", "forget the last preset, die or move. again to bring it back", [this] (Canvas& c, Area r, bool isOver, bool)
       {
           c.ink = processor.canUndo() ? ink::black : ink::grey;
           c.thickness = isOver ? 3.4f : 2.6f;
           doodles::drawUndo (c, r.reduced (4.0f));
       }),
       noiseMode (p.parameters, "noise_mode"),
+      order (p.getOrder()),
       presetName (p.getPresetName())
 {
     setLookAndFeel (&lookAndFeel);
@@ -70,9 +71,12 @@ LowfeyEditor::LowfeyEditor (LowfeyProcessor& p)
     for (int i = 0; i < 6; ++i)
     {
         auto* m = modules.add (new ModulePanel (p.parameters, i));
-        m->setTopLeftPosition (getModulePosition (i));
+        m->onDrag = [this, m] { makeRoomFor (*m); };
+        m->onDrop = [this] { processor.changeOrder (order); placeModules(); };
         page.addAndMakeVisible (m);
     }
+
+    placeModules();
 
     int x = left + 24;
     for (const auto* id : { "input", "low_cut", "high_cut", "width", "mix", "output" })
@@ -136,15 +140,32 @@ void LowfeyEditor::timerCallback()
     if (peak > 0.002f) lastSound = time;
     if (peak > 1.0f) lastClip = time;
 
+    updateFromProcessor();
+    updateSpeech();
+    if (++ticks % ticksPerDrawing == 0) animate();
+}
+
+void LowfeyEditor::updateFromProcessor()
+{
     if (const auto name = processor.getPresetName(); name != presetName)
     {
         presetName = name;
         presetButton.repaint();
+    }
+
+    if (couldUndo != processor.canUndo())
+    {
+        couldUndo = processor.canUndo();
         undoButton.repaint();
     }
 
-    updateSpeech();
-    if (++ticks % ticksPerDrawing == 0) animate();
+    const auto dragging = std::any_of (modules.begin(), modules.end(), [] (auto* m) { return m->isBeingDragged(); });
+
+    if (! dragging && order != processor.getOrder())
+    {
+        order = processor.getOrder();
+        placeModules();
+    }
 }
 
 void LowfeyEditor::showMoment (double seconds, float newLevel)
@@ -154,7 +175,7 @@ void LowfeyEditor::showMoment (double seconds, float newLevel)
     if (newLevel <= 0.0f) lastSound = seconds - 100.0;
     level = juce::jmin (1.0f, newLevel);
     if (newLevel > 1.0f) lastClip = seconds;
-    presetName = processor.getPresetName();
+    updateFromProcessor();
     updateSpeech();
     animate();
 }
@@ -194,6 +215,36 @@ juce::String LowfeyEditor::findSpeech()
 }
 
 //==============================================================================
+void LowfeyEditor::placeModules()
+{
+    auto& animator = juce::Desktop::getInstance().getAnimator();
+
+    for (int i = 0; i < modules.size(); ++i)
+    {
+        auto* m = modules[order[(size_t) i]];
+        const auto place = m->getLocalBounds().withPosition (getModulePosition (i));
+
+        if (m->isBeingDragged() || animator.getComponentDestination (m) == place) continue;
+        if (isShowing()) animator.animateComponent (m, place, 1.0f, 160, false, 1.0, 0.0);
+        else m->setBounds (place);
+    }
+}
+
+void LowfeyEditor::makeRoomFor (const ModulePanel& panel)
+{
+    int nearest = 0;
+    for (int i = 1; i < modules.size(); ++i)
+        if (panel.getPosition().getDistanceFrom (getModulePosition (i)) < panel.getPosition().getDistanceFrom (getModulePosition (nearest))) nearest = i;
+
+    // The ones in between move one place, as the cards in a hand.
+    const auto from = std::find (order.begin(), order.end(), panel.index), to = order.begin() + nearest;
+    if (from == to) return;
+    if (from < to) std::rotate (from, from + 1, to + 1);
+    else           std::rotate (to, from, from + 1);
+    placeModules();
+}
+
+//==============================================================================
 void LowfeyEditor::showPresets()
 {
     juce::PopupMenu menu;
@@ -224,8 +275,12 @@ void LowfeyEditor::drawPage (Canvas& c) const
     c.write ("on purpose", { 208, 56 }, 10.5f);
     c.write ("v" JucePlugin_VersionString, { 1058, 36 }, 10, juce::Justification::right);
 
+    // The hole that a panel leaves when it is picked up
+    c.ink = ink::grey;
+    c.thickness = 2.0f;
     for (int i = 0; i < 6; ++i)
-        ModulePanel::drawFrame (c, juce::Rectangle<int> (ModulePanel::width, ModulePanel::height).withPosition (getModulePosition (i)).toFloat());
+        c.rectangle (juce::Rectangle<int> (ModulePanel::width, ModulePanel::height).withPosition (getModulePosition (i)).toFloat().reduced (9.0f), ink::none);
+    c.ink = ink::black;
 
     // The way the audio goes
     c.thickness = 2.0f;

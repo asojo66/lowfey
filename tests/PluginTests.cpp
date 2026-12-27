@@ -137,6 +137,68 @@ namespace
         check (std::abs (get (b, "clip_drive") - 21.0f) < 0.01f, "broken projects are ignored");
     }
 
+    void testOrder()
+    {
+        const lowfey::Order mixed { 5, 1, 0, 4, 2, 3 };
+        LowfeyProcessor a, b;
+        check (a.getOrder() == lowfey::defaultOrder, "the default order");
+        a.changeOrder (mixed);
+        juce::MemoryBlock saved;
+        a.getStateInformation (saved);
+        b.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (b.getOrder() == mixed, "the order is saved in the project");
+
+        for (const auto* wrong : { "", "tape", "tape tape clip bits mp3 phone", "tape vinyl clip bits mp3 toaster" })
+            check (params::orderFromText (wrong) == lowfey::defaultOrder, "a broken order becomes the default one");
+
+        a.undo();
+        check (a.getOrder() == lowfey::defaultOrder, "a move can be undone");
+        a.undo();
+        a.loadPreset (3);
+        check (a.getOrder() == lowfey::defaultOrder, "presets use the default order");
+        a.undo();
+        check (a.getOrder() == mixed, "and undoing them brings the order back");
+
+        // With the mouse, from the drawing of the tape to the place of the mp3.
+        LowfeyProcessor p;
+        const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        auto* page = editor->getChildComponent (0);
+        std::vector<ModulePanel*> panels (6);
+        for (auto* c : page->getChildren())
+            if (auto* m = dynamic_cast<ModulePanel*> (c)) panels[(size_t) m->index] = m;
+
+        auto& tape = *panels[0];
+        juce::Component* doodle = nullptr;
+        for (auto* c : tape.getChildren()) if (c->getName() == "Tape drawing") doodle = c;
+        const auto places = [&] { std::vector<juce::Point<int>> v; for (auto* m : panels) v.push_back (m->getPosition()); return v; };
+        const auto start = places();
+
+        const auto send = [&] (void (juce::MouseListener::*what) (const juce::MouseEvent&), juce::Point<float> onPage, juce::Point<float> pressedOnPage)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            const auto at = [&] (juce::Point<float> q) { return doodle->getLocalPoint (page, q); };
+            const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), at (onPage), juce::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0,
+                                      doodle, doodle, now, at (pressedOnPage), now, 1, onPage != pressedOnPage);
+            (static_cast<juce::MouseListener*> (doodle)->*what) (e);
+            (static_cast<juce::MouseListener*> (&tape)->*what) (e);
+        };
+
+        const auto press = (tape.getPosition() + juce::Point<int> (120, 90)).toFloat();
+        const auto target = press + (start[4] - start[0]).toFloat() + juce::Point<float> (15, -10);
+        send (&juce::MouseListener::mouseDown, press, press);
+        send (&juce::MouseListener::mouseDrag, target, press);
+        check (tape.isBeingDragged() && tape.getPosition() == start[4] + juce::Point<int> (15, -10), "the panel follows the mouse");
+        check (panels[1]->getPosition() == start[0] && panels[4]->getPosition() == start[3] && panels[5]->getPosition() == start[5], "the others make room");
+        check (p.getOrder() == lowfey::defaultOrder, "the sound does not change until it is dropped");
+        send (&juce::MouseListener::mouseUp, target, press);
+        check (p.getOrder() == lowfey::Order { 1, 2, 3, 4, 0, 5 } && tape.getPosition() == start[4], "it stays where it is dropped");
+        check (get (p, "tape_on") > 0.5f, "dragging a drawing does not switch it off");
+
+        p.undo();
+        dynamic_cast<LowfeyEditor&> (*editor).showMoment (1.0, 0.0f);
+        check (places() == start, "undo moves it back");
+    }
+
     void testAudio()
     {
         LowfeyProcessor p;
@@ -235,7 +297,7 @@ int main (int count, char** arguments)
         return takeScreenshot (all);
 
     const std::pair<const char*, void (*)()> groups[] = {
-        { "parameters", testParameters }, { "presets", testPresets }, { "state", testState }, { "audio", testAudio }, { "editor", testEditor } };
+        { "parameters", testParameters }, { "presets", testPresets }, { "state", testState }, { "order", testOrder }, { "audio", testAudio }, { "editor", testEditor } };
 
     for (auto& [name, run] : groups)
         if (count < 2 || juce::String (arguments[1]) == name)

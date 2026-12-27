@@ -77,6 +77,7 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id)
     setTooltip (info.hint);
     setMouseDragSensitivity (180);
     setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+    setMouseCursor (juce::MouseCursor::NormalCursor);
     setSize (width, height);
 }
 
@@ -177,6 +178,13 @@ void DrawnButton::paintButton (juce::Graphics& g, bool isOver, bool isDown)
     Canvas::paint (g, area, seed, [&] (Canvas& c) { drawing (c, area, isOver || isDown, getToggleState()); });
 }
 
+void DrawnButton::mouseDrag (const juce::MouseEvent& e)
+{
+    // Once it is up, letting go of the mouse does nothing.
+    if (movesItsPanel && (! isDown() || e.getDistanceFromDragStart() >= ModulePanel::dragThreshold)) setState (buttonNormal);
+    else Button::mouseDrag (e);
+}
+
 //==============================================================================
 ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, int i)
     : index (i),
@@ -209,7 +217,22 @@ ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, int i)
     title.seed = 10 + i;
     doodle.seed = 20 + i * doodles::seedsPerDrawing;
 
-    for (auto* c : std::initializer_list<juce::Component*> { &doodle, &title, &choice }) addAndMakeVisible (c);
+    background.seed = 70 + i;
+    background.setBufferedToImage (true);
+    background.setInterceptsMouseClicks (false, false);
+    setTooltip ("drag me somewhere else. the order changes everything");
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &background, &doodle, &title, &choice }) addAndMakeVisible (c);
+
+    for (auto* b : { &title, &doodle })
+    {
+        b->movesItsPanel = true;
+        b->addMouseListener (this, false);
+        b->setMouseCursor (juce::MouseCursor::NormalCursor);
+    }
+
+    choice.setMouseCursor (juce::MouseCursor::NormalCursor);
 
     for (size_t k = 2; k < 6; ++k)
         addAndMakeVisible (knobs.add (new Knob (state, params::getModules()[(size_t) i].ids[k])));
@@ -219,6 +242,7 @@ ModulePanel::ModulePanel (juce::AudioProcessorValueTreeState& state, int i)
 
 void ModulePanel::resized()
 {
+    background.setBounds (getLocalBounds());
     title.setBounds (8, 6, 126, 40);
     choice.setBounds (140, 11, 110, 26);
     doodle.setBounds (14, 48, (int) doodles::width, (int) doodles::height);
@@ -233,11 +257,43 @@ void ModulePanel::animate (double seconds, int frame)
     doodle.repaint();
 }
 
-void ModulePanel::drawFrame (Canvas& c, Area area)
+void ModulePanel::Frame::paint (juce::Graphics& g)
 {
-    c.thickness = 3.0f;
-    c.shake = 1.4f;
-    c.rectangle (area.reduced (3.0f), ink::white);
-    c.thickness = 1.4f;
-    c.line ({ area.getX() + 12, area.getY() + 152 }, { area.getRight() - 12, area.getY() + 151 });
+    const auto area = getLocalBounds().toFloat();
+
+    Canvas::paint (g, area, seed, [&] (Canvas& c)
+    {
+        c.thickness = 3.0f;
+        c.shake = 1.4f;
+        c.rectangle (area.reduced (3.0f), ink::white);
+        c.thickness = 1.4f;
+        c.line ({ 12, 152 }, { area.getRight() - 12, 151 });
+    });
+}
+
+void ModulePanel::mouseDown (const juce::MouseEvent& e)
+{
+    grabbedAt = e.getEventRelativeTo (this).getPosition();
+}
+
+void ModulePanel::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! e.mods.isLeftButtonDown() || getParentComponent() == nullptr) return;
+
+    if (! dragging)
+    {
+        if (e.getDistanceFromDragStart() < dragThreshold) return;
+        dragging = true;
+        juce::Desktop::getInstance().getAnimator().cancelAnimation (this, false);
+        toFront (false);
+    }
+
+    const auto page = getParentComponent()->getLocalBounds();
+    setBounds ((getLocalBounds() + e.getEventRelativeTo (getParentComponent()).getPosition() - grabbedAt).constrainedWithin (page));
+    if (onDrag) onDrag();
+}
+
+void ModulePanel::mouseUp (const juce::MouseEvent&)
+{
+    if (std::exchange (dragging, false) && onDrop) onDrop();
 }

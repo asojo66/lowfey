@@ -19,7 +19,11 @@ namespace params
 
     const ParameterInfo& getInfo (const juce::String& id);
 
-    /** The modules in the order of the audio, and their parameters: the switch, the choice and four knobs. */
+    /** For saving the order of the modules. What is not a valid order becomes the default one. */
+    juce::String orderToText (const lowfey::Order&);
+    lowfey::Order orderFromText (const juce::String&);
+
+    /** The modules in their default order, and their parameters: the switch, the choice and four knobs. */
     struct Module { const char* title; std::array<const char*, 6> ids; };
     const std::array<Module, 6>& getModules();
 

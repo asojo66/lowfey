@@ -6,16 +6,19 @@
 - **Double click** a knob to go back to its default value.
 - **Right click** a knob to type a value, such as `40`, `-6` or `2.5k`. Enter accepts it and Escape cancels.
 - **Click a drawing**, or the box next to its name, to switch the module on or off.
+- **Drag a module** by its drawing, its name or any empty part to put it somewhere else.
 - **Drag the bottom right corner** to change the size of the window. It is remembered in the project.
 - Put the mouse over anything and the fairy explains it and says its value.
 
-At the top are the presets, with arrows to go through them. The **die** gives random values to the six modules; it does not touch the row at the bottom. The **curved arrow** undoes the last preset or die, and clicking it again brings the change back. To keep your own settings, use the presets of your DAW.
+At the top are the presets, with arrows to go through them. The **die** gives random values to the six modules; it does not touch their order or the row at the bottom. The **curved arrow** undoes the last preset, die or move, and clicking it again brings the change back. To keep your own settings, use the presets of your DAW.
 
 The fairy nods when there is sound, falls asleep when there is none and gets scared when the output goes over 0 dB.
 
 ## The modules
 
-The audio goes from left to right, first the top row and then the bottom one. This matters: the crackle of the vinyl also goes through the clipper, the mp3 and the phone if they are on.
+The audio goes from left to right, first the top row and then the bottom one. Each module works on everything that comes out of the ones before it, so the order matters. At the start, the crackle of the vinyl also goes through the clipper, the mp3 and the phone if they are on. Move the vinyl to the end and the crackle stays clean, on top of everything.
+
+To change the order, drag a module to another place: the rest make room for it, and the sound changes when you drop it. There is a very short silence when that happens, so that it does not click. The order is saved in the project, but it cannot be automated. Presets put the modules back in their original order, which is the one used below.
 
 ### tape
 
@@ -104,4 +107,4 @@ It uses the sound card directly. Choose the input and the output in **Options > 
 
 - Mono, mono to stereo, and stereo.
 - Latency: 34 samples, plus 1024 while mp3 is on (at 44.1 and 48 kHz; the number grows with the sample rate, but the time stays about the same).
-- Every parameter can be automated.
+- Every parameter can be automated, but not the order of the modules.

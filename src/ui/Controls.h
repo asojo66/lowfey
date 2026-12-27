@@ -58,29 +58,47 @@ public:
 
     DrawnButton (const juce::String& name, const juce::String& hint, Drawing);
     void paintButton (juce::Graphics&, bool isOver, bool isDown) override;
+    void mouseDrag (const juce::MouseEvent&) override;
 
     int seed = 1;
+    bool movesItsPanel = false;     // Then, dragging it is not a click.
 
 private:
     Drawing drawing;
 };
 
-/** A module: its switch, its choice, its four knobs and a drawing, which is also a switch. */
-class ModulePanel : public juce::Component
+/** A module: its switch, its choice, its four knobs and a drawing, which is also a switch.
+    It can be dragged from anywhere but the knobs and the choice. */
+class ModulePanel : public juce::Component,
+                    public juce::SettableTooltipClient
 {
 public:
     static constexpr int width = 260, height = 236;
+    static constexpr int dragThreshold = 6;
 
     ModulePanel (juce::AudioProcessorValueTreeState&, int index);
 
     void resized() override;
     void animate (double seconds, int frame);
 
-    /** Draws what does not move. */
-    static void drawFrame (Canvas&, juce::Rectangle<float>);
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool isBeingDragged() const     { return dragging; }
+
+    std::function<void()> onDrag, onDrop;
+    const int index;
 
 private:
-    const int index;
+    struct Frame : juce::Component
+    {
+        int seed = 1;
+        void paint (juce::Graphics&) override;
+    };
+
+    Frame background;
+    juce::Point<int> grabbedAt;
+    bool dragging = false;
     double time = 0.0;
     DrawnButton title, doodle;
     Choice choice;

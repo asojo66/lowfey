@@ -28,11 +28,16 @@ private:
     };
 
     void timerCallback() override;
+    void updateFromProcessor();
     void animate();
     void updateSpeech();
     juce::String findSpeech();
     void showPresets();
     void stepPreset (int direction);
+
+    /** Moves the panels to their places, except the one that is being dragged. */
+    void placeModules();
+    void makeRoomFor (const ModulePanel&);
 
     void drawPage (Canvas&) const;
     void drawBubble (Canvas&) const;
@@ -44,12 +49,14 @@ private:
     Drawing backdrop, fey, bubble;
     DrawnButton presetButton, previousButton, nextButton, dieButton, undoButton;
     juce::OwnedArray<ModulePanel> modules;
+    lowfey::Order order;            // the one on screen, which changes before the real one while a panel is dragged
     juce::OwnedArray<Knob> globals;
     Choice noiseMode;
 
     double time = 0.0, lastSound = -100.0, lastClip = -100.0;
     float level = 0.0f;
     int ticks = 0;
+    bool couldUndo = false;
     juce::String speech, presetName;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LowfeyEditor)

@@ -147,6 +147,30 @@ namespace params
         return modules;
     }
 
+    juce::String orderToText (const lowfey::Order& order)
+    {
+        juce::StringArray names;
+        for (const auto module : order) names.add (getModules()[(size_t) module].title);
+        return names.joinIntoString (" ");
+    }
+
+    lowfey::Order orderFromText (const juce::String& text)
+    {
+        const auto names = juce::StringArray::fromTokens (text, " ", "");
+        if (names.size() != lowfey::moduleCount) return lowfey::defaultOrder;
+
+        lowfey::Order order {};
+
+        for (int module = 0; module < lowfey::moduleCount; ++module)
+        {
+            const auto position = names.indexOf (getModules()[(size_t) module].title);
+            if (position < 0) return lowfey::defaultOrder;
+            order[(size_t) position] = module;
+        }
+
+        return order;
+    }
+
     Reader::Reader (juce::AudioProcessorValueTreeState& state)
     {
         for (auto& d : getDefinitions()) values.push_back (state.getRawParameterValue (d.info.id));

@@ -54,6 +54,7 @@ void LowfeyProcessor::run (juce::AudioBuffer<float>& audio, bool bypassed)
 
     auto settings = reader.read();
     settings.bypass = settings.bypass || bypassed;
+    settings.order = getOrder();
 
     lowfey::Transport transport;
 
@@ -95,6 +96,36 @@ void LowfeyProcessor::rememberForUndo()
 {
     undoValues = presets::take (*this);
     undoName = getPresetName();
+    undoOrder = getOrder();
+}
+
+std::uint32_t LowfeyProcessor::pack (const lowfey::Order& order)
+{
+    std::uint32_t packed = 0;
+    for (const auto module : order) packed = packed * 8 + (std::uint32_t) module;
+    return packed;
+}
+
+lowfey::Order LowfeyProcessor::unpack (std::uint32_t packed)
+{
+    lowfey::Order order {};
+    for (auto i = order.size(); i-- > 0; packed /= 8) order[i] = (int) (packed % 8);
+    return order;
+}
+
+void LowfeyProcessor::setOrder (const lowfey::Order& order)
+{
+    if (order == getOrder()) return;
+    packedOrder = pack (order);
+    parameters.state.setProperty ("order", params::orderToText (order), nullptr);
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void LowfeyProcessor::changeOrder (const lowfey::Order& order)
+{
+    if (order == getOrder()) return;
+    rememberForUndo();
+    setOrder (order);
 }
 
 void LowfeyProcessor::loadPreset (int index)
@@ -104,6 +135,7 @@ void LowfeyProcessor::loadPreset (int index)
 
     rememberForUndo();
     presets::apply (*this, all[(std::size_t) index]);
+    setOrder (lowfey::defaultOrder);        // Presets are made for it.
     parameters.state.setProperty ("preset", all[(std::size_t) index].name, nullptr);
 }
 
@@ -121,7 +153,9 @@ void LowfeyProcessor::undo()
     // Undoing twice brings the change back.
     const auto values = std::exchange (undoValues, presets::take (*this));
     const auto name = std::exchange (undoName, getPresetName());
+    const auto order = std::exchange (undoOrder, getOrder());
     presets::restore (*this, values);
+    setOrder (order);
     parameters.state.setProperty ("preset", name, nullptr);
 }
 
@@ -133,7 +167,10 @@ void LowfeyProcessor::getStateInformation (juce::MemoryBlock& block)
 void LowfeyProcessor::setStateInformation (const void* data, int size)
 {
     if (const auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (parameters.state.getType()))
+    {
         parameters.replaceState (juce::ValueTree::fromXml (*xml));
+        packedOrder = pack (params::orderFromText (parameters.state.getProperty ("order").toString()));
+    }
 }
 
 juce::AudioProcessorEditor* LowfeyProcessor::createEditor()

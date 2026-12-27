@@ -13,7 +13,7 @@ namespace lowfey
 {
     /** The whole effect, for two channels. It does not depend on JUCE and does not allocate memory while it plays.
 
-        tape > vinyl > clip > bits > mp3 > phone > filters > width, and then it is mixed with the original. */
+        The six modules, in the order that the settings say, then the filters and the width, and then it is mixed with the original. */
     class Engine
     {
     public:
@@ -86,19 +86,56 @@ namespace lowfey
 
             const auto noise = updateNoise (peak, playing, n);
 
-            tape.process (l, r, n, now.tape, switches[0], noise);
-
-            insert (1, vinyl, l, r, n, 1.0f, [&] { vinyl.process (l, r, n, now.vinyl, noise); });
-            clip.process (l, r, n, now.clip, switches[2]);
-            insert (3, bits, l, r, n, now.bits.mix, [&] { bits.process (l, r, n, now.bits); });
-
-            const auto position = ppq - getLatency (true) * beatsPerSample;
-            if (switches[4].isOff()) warmUpCodec (l, r, n, position, beatsPerSample);
-            else insert (4, mp3, l, r, n, 1.0f, [&] { mp3.process (l, r, n, now.mp3, position, beatsPerSample); });
-
-            insert (5, phone, l, r, n, now.phone.mix, [&] { phone.process (l, r, n, now.phone, noise); });
+            for (const auto module : order) runModule (module, l, r, n, noise, beatsPerSample);
 
             finish (l, r, n);
+        }
+
+        void runModule (int module, float* l, float* r, int n, float noise, double beatsPerSample)
+        {
+            const auto position = ppq - getLatency (true) * beatsPerSample;
+
+            switch (module)
+            {
+                case tapeModule:    return tape.process (l, r, n, now.tape, switches[tapeModule], noise);
+                case vinylModule:   return insert (module, vinyl, l, r, n, 1.0f, [&] { vinyl.process (l, r, n, now.vinyl, noise); });
+                case clipModule:    return clip.process (l, r, n, now.clip, switches[clipModule]);
+                case bitsModule:    return insert (module, bits, l, r, n, now.bits.mix, [&] { bits.process (l, r, n, now.bits); });
+                case phoneModule:   return insert (module, phone, l, r, n, now.phone.mix, [&] { phone.process (l, r, n, now.phone, noise); });
+
+                case mp3Module:
+                    if (switches[mp3Module].isOff()) return warmUpCodec (l, r, n, position, beatsPerSample);
+                    return insert (module, mp3, l, r, n, 1.0f, [&] { mp3.process (l, r, n, now.mp3, position, beatsPerSample); });
+
+                default:            return;
+            }
+        }
+
+        /** Changing the order leaves pieces of audio out of place inside the modules, so the effect goes quiet, waits until
+            they have come out and then returns. */
+        void updateOrder (const Order& wanted, int n)
+        {
+            if (starting)
+            {
+                order = wanted;
+                orderFade.snap (1.0f);
+                orderWait = 0;
+                return;
+            }
+
+            if (order != wanted && orderFade.value <= 0.0f)
+            {
+                order = wanted;
+                orderWait = getLatency (now.mp3.on);
+            }
+            else if (orderWait > 0)
+            {
+                orderWait -= n;
+            }
+
+            const auto step = (float) (n / (0.008 * sr));
+            const auto up = order == wanted && orderWait <= 0;
+            orderFade.to (clamp01 (orderFade.value + (up ? step : -step)), n);
         }
 
         /** The codec says nothing until it has read a couple of frames, so it starts in secret and only then it is let in. */
@@ -120,22 +157,23 @@ namespace lowfey
         }
 
         /** Runs a module that can be switched off without a click, and mixes it with what went in. */
-        template <typename Module, typename Function>
-        void insert (std::size_t index, Module& module, float* l, float* r, int n, float mix, Function&& run)
+        template <typename Effect, typename Function>
+        void insert (int moduleIndex, Effect& effect, float* l, float* r, int n, float amountOfEffect, Function&& run)
         {
+            const auto index = (std::size_t) moduleIndex;
             const auto& sw = switches[index];
             auto& wasRunning = running[index];
 
             if (sw.isOff())
             {
-                if (wasRunning) module.reset();
+                if (wasRunning) effect.reset();
                 wasRunning = false;
                 return;
             }
 
-            if (! wasRunning) mixes[index].snap (mix);
+            if (! wasRunning) mixes[index].snap (amountOfEffect);
             wasRunning = true;
-            mixes[index].to (mix, n);
+            mixes[index].to (amountOfEffect, n);
 
             std::array<float, maxChunk> inL, inR;
             std::copy_n (l, n, inL.begin());
@@ -173,8 +211,8 @@ namespace lowfey
                 x[0] = mid + side;
                 x[1] = mid - side;
 
-                const auto wet = mix.next(), out = outputGain.next();
-                const auto late = lerp (switches[4].from, switches[4].value, (float) (i + 1) / (float) n);
+                const auto wet = mix.next(), out = outputGain.next() * orderFade.next();
+                const auto late = lerp (switches[mp3Module].from, switches[mp3Module].value, (float) (i + 1) / (float) n);
                 float* const channels[] = { l, r };
 
                 for (std::size_t c = 0; c < 2; ++c)
@@ -206,6 +244,8 @@ namespace lowfey
                 smooth4 (now.phone, previous.phone, &Settings::Phone::tiny, &Settings::Phone::grit, &Settings::Phone::noise, &Settings::Phone::mix);
                 smooth4 (now, previous, &Settings::input, &Settings::output, &Settings::lowCut, &Settings::highCut, &Settings::width, &Settings::mix);
             }
+
+            updateOrder (target.order, n);
 
             const auto wet = target.bypass ? 0.0f : now.mix;
 
@@ -259,12 +299,13 @@ namespace lowfey
         Phone phone;
         Biquad lowCut, highCut;
 
-        std::array<Switch, 6> switches;
-        std::array<Ramp, 6> mixes;
-        std::array<bool, 6> running {};
+        Order order = defaultOrder;
+        std::array<Switch, moduleCount> switches;
+        std::array<Ramp, moduleCount> mixes;
+        std::array<bool, moduleCount> running {};
         std::array<History, 2> dry;
-        Ramp inputGain, outputGain, width, mix;
+        Ramp inputGain, outputGain, width, mix, orderFade;
         float noiseLevel = 0.0f;
-        int quietFor = 1 << 24, warmUp = 0;
+        int quietFor = 1 << 24, warmUp = 0, orderWait = 0;
     };
 }

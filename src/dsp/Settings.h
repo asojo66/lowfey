@@ -1,8 +1,16 @@
 #pragma once
 
+#include <array>
+
 namespace lowfey
 {
-    /** Everything the engine needs to know. The modules are listed in the order in which the audio goes through them. */
+    enum Module { tapeModule, vinylModule, clipModule, bitsModule, mp3Module, phoneModule, moduleCount };
+
+    /** The modules in the order in which the audio goes through them. Each one has to be there exactly once. */
+    using Order = std::array<int, moduleCount>;
+    constexpr Order defaultOrder { tapeModule, vinylModule, clipModule, bitsModule, mp3Module, phoneModule };
+
+    /** Everything the engine needs to know. */
     struct Settings
     {
         // Amounts go from 0 to 1 unless a unit is given.
@@ -18,6 +26,7 @@ namespace lowfey
         float width = 1.0f, mix = 1.0f;                 // width: 0 is mono, 1 leaves it as it is, 2 doubles the sides
         int noiseMode = 0;                              // see NoiseMode
         bool bypass = false;
+        Order order = defaultOrder;
     };
 
     enum TapeType   { reel, cassette, dictaphone };

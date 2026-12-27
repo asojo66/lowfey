@@ -42,6 +42,8 @@ public:
     void loadPreset (int index);
     void throwDice();
     void undo();
+    lowfey::Order getOrder() const                                      { return unpack (packedOrder); }
+    void changeOrder (const lowfey::Order&);
     bool canUndo() const                                                { return ! undoValues.empty(); }
     juce::String getPresetName() const                                  { return parameters.state.getProperty ("preset", "bedroom beats").toString(); }
     float getEditorScale() const                                        { return (float) parameters.state.getProperty ("scale", 1.0); }
@@ -55,6 +57,12 @@ public:
 private:
     void run (juce::AudioBuffer<float>&, bool bypassed);
     void rememberForUndo();
+    void setOrder (const lowfey::Order&);
+
+    /** The order fits in a number, so that the audio thread never sees half of a change. */
+    static std::uint32_t pack (const lowfey::Order&);
+    static lowfey::Order unpack (std::uint32_t);
+
     void handleAsyncUpdate() override;
     void parameterChanged (const juce::String&, float) override         { triggerAsyncUpdate(); }
 
@@ -63,7 +71,9 @@ private:
     std::vector<float> spare;       // The right channel, when there is only one.
     std::atomic<float> peak { 0.0f };
     std::atomic<bool> prepared { false };
+    std::atomic<std::uint32_t> packedOrder { pack (lowfey::defaultOrder) };
     presets::Snapshot undoValues;
+    lowfey::Order undoOrder = lowfey::defaultOrder;
     juce::String undoName;
     juce::Random random;
 
