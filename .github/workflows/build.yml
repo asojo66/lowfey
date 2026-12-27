@@ -1,0 +1,131 @@
+name: Build
+
+# Every push is built and tested. A tag such as v1.0.0 also publishes a release.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, pluginval: ./pluginval.exe }
+          - { name: macOS, os: macos-latest, pluginval: ./pluginval.app/Contents/MacOS/pluginval }
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env:
+      PRODUCTS: build/Lowfey_artefacts/Release
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the version in CMakeLists.txt
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -nE 's/^project\(Lowfey VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          tag=${GITHUB_REF_NAME#v}
+          if [ "${tag%%-*}" != "$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but CMakeLists.txt says $version"
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4 2>&1 | tee check.log
+
+      # Without a paid certificate this only makes the bundles consistent: macOS still warns about them.
+      - name: Sign for local use
+        if: runner.os == 'macOS'
+        run: |
+          for bundle in "$PRODUCTS"/VST3/*.vst3 "$PRODUCTS"/AU/*.component "$PRODUCTS"/Standalone/*.app; do
+            codesign --force --deep --sign - "$bundle"
+          done
+
+      - name: Validate the VST3
+        run: |
+          curl -sfLO "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_${{ matrix.name }}.zip"
+          cmake -E tar xf "pluginval_${{ matrix.name }}.zip"   # Unlike unzip, it is on every runner.
+          ${{ matrix.pluginval }} --strictness-level 10 --validate-in-process --validate "$PWD/$PRODUCTS/VST3/Lowfey.vst3" 2>&1 | tee check.log
+
+      - name: Validate the Audio Unit
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$PRODUCTS/AU/Lowfey.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx Lof1 Lwfy 2>&1 | tee check.log
+
+      # Shown on the page of the run, without having to open the log.
+      - name: Show what failed
+        if: failure()
+        run: |
+          [ -f check.log ] || exit 0
+          show() { tr -d '\r' | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }'; }
+          echo "::error title=Failed checks::$(grep -aE 'FAIL|\*\*\*|!!!|rror' check.log | head -40 | show)"
+          echo "::error title=End of the log::$(tail -n 40 check.log | show)"
+
+      - name: Package
+        run: |
+          folder=dist/Lowfey
+          mkdir -p "$folder"
+          cp -R "$PRODUCTS/VST3/Lowfey.vst3" "$folder/"
+          if [ "$RUNNER_OS" = macOS ]; then
+            cp -R "$PRODUCTS/AU/Lowfey.component" "$PRODUCTS/Standalone/Lowfey.app" "$folder/"
+          else
+            cp "$PRODUCTS/Standalone/Lowfey.exe" "$folder/"
+          fi
+          cp docs/manual.md "$folder/Manual.md"
+          cp LICENSE "$folder/"
+
+          name=Lowfey-${{ matrix.name }}.zip
+          if [ "$GITHUB_REF_TYPE" = tag ]; then name=Lowfey-$GITHUB_REF_NAME-${{ matrix.name }}.zip; fi
+          cd dist
+          if [ "$RUNNER_OS" = macOS ]; then
+            ditto -c -k --keepParent Lowfey "$name"   # Keeps permissions and signatures
+          else
+            cmake -E tar cf "$name" --format=zip Lowfey
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Lowfey-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build    # Both systems have to build and pass every check.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--verify-tag --title "Lowfey $GITHUB_REF_NAME" --notes-file .github/release-notes.md --generate-notes)
+          case "$GITHUB_REF_NAME" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.zip "${options[@]}"
